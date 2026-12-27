@@ -3,12 +3,34 @@ import { isValidSnapshot, loadSnapshot } from '../src/data/loadSnapshot.ts';
 import { createEmptySnapshot } from '../scripts/snapshot.ts';
 
 describe('loadSnapshot', () => {
-  it('validates schema-compliant snapshots', () => {
+  it('validates schema-compliant snapshots and rejects demo source or malformed stats', () => {
     const valid = createEmptySnapshot('mgnegypt/agentra', new Date('2026-12-27T10:00:00Z'));
     expect(isValidSnapshot(valid)).toBe(true);
+    expect(isValidSnapshot({ ...valid, source: 'github' })).toBe(true);
     expect(isValidSnapshot({})).toBe(false);
     expect(isValidSnapshot(null)).toBe(false);
     expect(isValidSnapshot({ ...valid, schemaVersion: 2 })).toBe(false);
+    expect(isValidSnapshot({ ...valid, source: 'demo' })).toBe(false);
+    expect(isValidSnapshot({ ...valid, stats: [] })).toBe(false);
+    expect(isValidSnapshot({ ...valid, stats: { openTasks: 0 } })).toBe(false);
+    expect(
+      isValidSnapshot({
+        ...valid,
+        stats: { ...valid.stats, verifiedDone: '2' },
+      }),
+    ).toBe(false);
+    expect(
+      isValidSnapshot({
+        ...valid,
+        stats: { ...valid.stats, blockedCount: Number.NaN },
+      }),
+    ).toBe(false);
+    expect(
+      isValidSnapshot({
+        ...valid,
+        stats: { ...valid.stats, activeMeetings: Number.POSITIVE_INFINITY },
+      }),
+    ).toBe(false);
   });
 
   it('loads snapshot.json with no-store cache', async () => {

@@ -178,4 +178,89 @@ describe('protocol parser', () => {
     expect(meetings).toHaveLength(1);
     expect(meetings[0]?.entries).toHaveLength(1);
   });
+
+  it('breaks ties deterministically by event id when createdAt timestamps match', () => {
+    const tasks: OfficeTask[] = [
+      {
+        number: 5,
+        title: 'اجتماع حسم الأولويات',
+        state: 'open',
+        labels: ['meeting'],
+        url: 'https://github.com/mgnegypt/agentra/issues/5',
+        isMeeting: true,
+        createdAt: '2026-12-27T11:00:00Z',
+        updatedAt: '2026-12-27T11:05:00Z',
+        assignedAgent: 'dev-1',
+        lastAction: 'say',
+        lastStatus: 'verified',
+        lastNote: 'مداخلة ثانية',
+        lastProof: null,
+      },
+    ];
+
+    const sameSecond = '2026-12-27T11:02:00Z';
+    const events: OfficeEvent[] = [
+      {
+        id: 'comment-200',
+        agent: 'dev-1',
+        action: 'review',
+        note: 'طلبت المراجعة',
+        proof: null,
+        status: 'verified',
+        issueNumber: 5,
+        url: 'https://github.com/mgnegypt/agentra/issues/5#issuecomment-200',
+        author: 'mgnegypt',
+        authorAssociation: 'OWNER',
+        createdAt: sameSecond,
+      },
+      {
+        id: 'comment-100',
+        agent: 'dev-1',
+        action: 'start',
+        note: 'بدأت المهمة',
+        proof: null,
+        status: 'verified',
+        issueNumber: 5,
+        url: 'https://github.com/mgnegypt/agentra/issues/5#issuecomment-100',
+        author: 'mgnegypt',
+        authorAssociation: 'OWNER',
+        createdAt: sameSecond,
+      },
+      {
+        id: 'comment-b',
+        agent: 'manager',
+        action: 'say',
+        note: 'النقطة الثانية',
+        proof: null,
+        status: 'verified',
+        issueNumber: 5,
+        url: 'https://github.com/mgnegypt/agentra/issues/5#issuecomment-b',
+        author: 'mgnegypt',
+        authorAssociation: 'OWNER',
+        createdAt: sameSecond,
+      },
+      {
+        id: 'comment-a',
+        agent: 'ceo',
+        action: 'say',
+        note: 'النقطة الأولى',
+        proof: null,
+        status: 'verified',
+        issueNumber: 5,
+        url: 'https://github.com/mgnegypt/agentra/issues/5#issuecomment-a',
+        author: 'mgnegypt',
+        authorAssociation: 'OWNER',
+        createdAt: sameSecond,
+      },
+    ];
+
+    const agents = deriveAgents(events, tasks);
+    const devAgent = agents.find((agent) => agent.id === 'dev-1');
+    expect(devAgent?.events.map((event) => event.id)).toEqual(['comment-100', 'comment-200']);
+    expect(devAgent?.lastAction).toBe('review');
+    expect(devAgent?.room).toBe('qa');
+
+    const meetings = deriveMeetings(tasks, events);
+    expect(meetings[0]?.entries.map((entry) => entry.id)).toEqual(['comment-a', 'comment-b']);
+  });
 });

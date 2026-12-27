@@ -249,6 +249,14 @@ export function roomForAction(role: AgentRole, action: OfficeAction | null): Off
   return homeRoomForRole(role);
 }
 
+function compareEventsChronologically(a: OfficeEvent, b: OfficeEvent): number {
+  const timeDiff = Date.parse(a.createdAt) - Date.parse(b.createdAt);
+  if (Number.isNaN(timeDiff) || timeDiff === 0) {
+    return a.id.localeCompare(b.id);
+  }
+  return timeDiff;
+}
+
 export function deriveAgents(
   events: readonly OfficeEvent[],
   tasks: readonly OfficeTask[],
@@ -270,7 +278,7 @@ export function deriveAgents(
 
   const agents: OfficeAgentState[] = [];
   for (const [agentId, agentEvents] of eventsByAgent.entries()) {
-    const sorted = [...agentEvents].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    const sorted = [...agentEvents].sort(compareEventsChronologically);
     const latest = sorted.at(-1);
     if (latest === undefined) {
       continue;
@@ -319,8 +327,8 @@ export function deriveMeetings(
   return tasks
     .filter((task) => task.isMeeting)
     .map((task) => {
-      const entries = (eventsByIssue.get(task.number) ?? []).sort(
-        (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt),
+      const entries = [...(eventsByIssue.get(task.number) ?? [])].sort(
+        compareEventsChronologically,
       );
       return {
         issueNumber: task.number,

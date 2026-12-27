@@ -182,6 +182,116 @@ describe('snapshot builder (phase 2)', () => {
     expect(hiredAnalyst?.room).toBe('hr');
   });
 
+  it('requires merged PR proof for hire while allowing succeeded workflow run for done, and sorts same-second comments deterministically with direction=desc queries', async () => {
+    const requestedUrls: string[] = [];
+    const issues: GitHubIssue[] = [
+      {
+        number: 20,
+        title: 'اختبار التوظيف وترتيب التعليقات',
+        state: 'open',
+        html_url: 'https://github.com/mgnegypt/agentra/issues/20',
+        labels: [{ name: 'task' }],
+        created_at: '2026-12-27T10:00:00Z',
+        updated_at: '2026-12-27T10:15:00Z',
+      },
+    ];
+
+    const sameTimestamp = '2026-12-27T10:05:00Z';
+    // Returned in descending ID order as GitHub API does with direction=desc
+    const comments: GitHubComment[] = [
+      {
+        id: 502,
+        body: '```office\n{"agent":"dev-1","action":"done","note":"اكتمل بتشغيلة ناجحة","proof":"https://github.com/mgnegypt/agentra/actions/runs/777"}\n```',
+        html_url: 'https://github.com/mgnegypt/agentra/issues/20#issuecomment-502',
+        issue_url: 'https://api.github.com/repos/mgnegypt/agentra/issues/20',
+        user: { login: 'mgnegypt' },
+        author_association: 'OWNER',
+        created_at: sameTimestamp,
+      },
+      {
+        id: 501,
+        body: '```office\n{"agent":"dev-1","action":"start","note":"بدأ في نفس الثانية","proof":null}\n```',
+        html_url: 'https://github.com/mgnegypt/agentra/issues/20#issuecomment-501',
+        issue_url: 'https://api.github.com/repos/mgnegypt/agentra/issues/20',
+        user: { login: 'mgnegypt' },
+        author_association: 'OWNER',
+        created_at: sameTimestamp,
+      },
+      {
+        id: 503,
+        body: '```office\n{"agent":"hr-2","action":"hire","note":"محاولة توظيف برابط run","proof":"https://github.com/mgnegypt/agentra/actions/runs/777"}\n```',
+        html_url: 'https://github.com/mgnegypt/agentra/issues/20#issuecomment-503',
+        issue_url: 'https://api.github.com/repos/mgnegypt/agentra/issues/20',
+        user: { login: 'mgnegypt' },
+        author_association: 'OWNER',
+        created_at: '2026-12-27T10:06:00Z',
+      },
+      {
+        id: 504,
+        body: '```office\n{"agent":"dev-3","action":"hire","note":"توظيف عبر PR مدموج","proof":"https://github.com/mgnegypt/agentra/pull/25"}\n```',
+        html_url: 'https://github.com/mgnegypt/agentra/issues/20#issuecomment-504',
+        issue_url: 'https://api.github.com/repos/mgnegypt/agentra/issues/20',
+        user: { login: 'mgnegypt' },
+        author_association: 'OWNER',
+        created_at: '2026-12-27T10:07:00Z',
+      },
+    ];
+
+    const mockFetch: typeof fetch = (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      requestedUrls.push(url);
+      if (url.includes('/issues?')) {
+        return Promise.resolve(jsonResponse(issues));
+      }
+      if (url.includes('/issues/comments?')) {
+        return Promise.resolve(jsonResponse(comments));
+      }
+      if (url.endsWith('/actions/runs/777')) {
+        return Promise.resolve(jsonResponse({ conclusion: 'success' }));
+      }
+      if (url.endsWith('/pulls/25')) {
+        return Promise.resolve(jsonResponse({ merged: true }));
+      }
+      return Promise.resolve(jsonResponse({ message: 'Not Found' }, 404));
+    };
+
+    const snapshot = await buildSnapshotFromGitHub({
+      repository: 'mgnegypt/agentra',
+      token: 'test-token',
+      fetchImpl: mockFetch,
+      now: new Date('2026-12-27T10:20:00Z'),
+    });
+
+    expect(requestedUrls).toContain(
+      'https://api.github.com/repos/mgnegypt/agentra/issues?state=all&sort=created&direction=desc&per_page=100',
+    );
+    expect(requestedUrls).toContain(
+      'https://api.github.com/repos/mgnegypt/agentra/issues/comments?sort=created&direction=desc&per_page=100',
+    );
+
+    expect(snapshot.events.map((event) => event.id)).toEqual([
+      'comment-501',
+      'comment-502',
+      'comment-503',
+      'comment-504',
+    ]);
+
+    const byId = new Map(snapshot.events.map((event) => [event.id, event]));
+    expect(byId.get('comment-502')?.status).toBe('verified');
+    expect(byId.get('comment-503')?.status).toBe('unverified');
+    expect(byId.get('comment-504')?.status).toBe('verified');
+
+    const dev1 = snapshot.agents.find((agent) => agent.id === 'dev-1');
+    expect(dev1?.lastAction).toBe('done');
+    expect(dev1?.lastStatus).toBe('verified');
+
+    const hr2 = snapshot.agents.find((agent) => agent.id === 'hr-2');
+    expect(hr2?.isHired).toBe(false);
+
+    const dev3 = snapshot.agents.find((agent) => agent.id === 'dev-3');
+    expect(dev3?.isHired).toBe(true);
+  });
+
   it('writes formatted JSON to disk when no token is provided', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'agentra-snapshot-'));
     const outputPath = path.join(dir, 'public', 'snapshot.json');

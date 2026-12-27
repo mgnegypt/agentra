@@ -91,9 +91,7 @@ export function createTaskBoardTexture(snapshot: OfficeSnapshot): THREE.CanvasTe
     ctx.textAlign = 'center';
     ctx.fillStyle = '#f2ead8';
     ctx.font = '700 40px "Amiri", "IBM Plex Sans Arabic", serif';
-    const headerTitle =
-      snapshot.source === 'demo' ? 'لوحة مهام اليوم · تجريبي' : 'لوحة مهام اليوم';
-    ctx.fillText(headerTitle, canvas.width / 2, 56);
+    ctx.fillText('لوحة مهام اليوم', canvas.width / 2, 56);
 
     // Quick stats row centered cleanly below the title
     ctx.fillStyle = '#d29f22';
