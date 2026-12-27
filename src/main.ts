@@ -1,4 +1,5 @@
-import { createDemoSnapshot } from './data/demoSnapshot.ts';
+import { formatShortTime } from './data/labels.ts';
+import { loadSnapshot } from './data/loadSnapshot.ts';
 import type { OfficeSnapshot } from './data/types.ts';
 import { OfficeScene, type OfficeSceneStats } from './scene/OfficeScene.ts';
 import { AgentBottomSheet } from './ui/agentSheet.ts';
@@ -13,11 +14,35 @@ declare global {
 
 type ViewMode = '3d' | 'list';
 
+const POLL_INTERVAL_MS = 30_000;
+
+function createFallbackEmptySnapshot(): OfficeSnapshot {
+  return {
+    schemaVersion: 1,
+    generatedAt: new Date().toISOString(),
+    repository: 'mgnegypt/agentra',
+    source: 'empty',
+    tasks: [],
+    events: [],
+    agents: [],
+    meetings: [],
+    stats: {
+      openTasks: 0,
+      verifiedDone: 0,
+      unverifiedDone: 0,
+      blockedCount: 0,
+      activeMeetings: 0,
+      ignoredComments: 0,
+    },
+  };
+}
+
 function bootstrapOffice(): void {
   const sceneStage = document.getElementById('scene-stage');
   const listStage = document.getElementById('list-stage');
   const toggleBtn = document.getElementById('toggle-view-btn');
-  const sourceBadge = document.getElementById('source-badge');
+  const statusPill = document.getElementById('status-pill');
+  const emptyBanner = document.getElementById('empty-banner');
   const zoomInBtn = document.getElementById('zoom-in-btn');
   const zoomOutBtn = document.getElementById('zoom-out-btn');
   const resetViewBtn = document.getElementById('reset-view-btn');
@@ -26,17 +51,13 @@ function bootstrapOffice(): void {
     return;
   }
 
-  // Phase 3 displays clearly labeled demo data; Phase 4 switches to live snapshot.json.
-  const currentSnapshot: OfficeSnapshot = createDemoSnapshot();
-  if (sourceBadge !== null) {
-    sourceBadge.hidden = currentSnapshot.source !== 'demo';
-    sourceBadge.textContent = 'تجريبي';
-  }
-
+  let currentSnapshot: OfficeSnapshot = createFallbackEmptySnapshot();
+  let selectedAgentId: string | null = null;
   let viewMode: ViewMode = '3d';
   let officeScene: OfficeScene | null = null;
 
   const sheet = new AgentBottomSheet(document.body, () => {
+    selectedAgentId = null;
     officeScene?.setSelectedAgent(null);
   });
 
@@ -45,6 +66,7 @@ function bootstrapOffice(): void {
     if (agent === undefined) {
       return;
     }
+    selectedAgentId = agent.id;
     officeScene?.setSelectedAgent(agent.id);
     sheet.open(agent);
   };
@@ -53,6 +75,23 @@ function bootstrapOffice(): void {
     container: sceneStage,
     onSelectAgent: handleSelectAgent,
   });
+
+  const updateChrome = (): void => {
+    const isEmpty = currentSnapshot.tasks.length === 0 && currentSnapshot.events.length === 0;
+    if (emptyBanner !== null) {
+      emptyBanner.hidden = !isEmpty || viewMode === 'list';
+      emptyBanner.textContent = 'مفيش مهام. افتح Issue جديد';
+    }
+    if (statusPill !== null) {
+      if (currentSnapshot.source === 'github') {
+        statusPill.textContent = `مباشر · ${formatShortTime(currentSnapshot.generatedAt)}`;
+      } else {
+        statusPill.textContent = 'هادئ · بانتظار المهام';
+      }
+      statusPill.dataset['source'] = currentSnapshot.source;
+    }
+    window.__OFFICE_DEBUG__ = officeScene.getStats();
+  };
 
   const applyViewMode = (mode: ViewMode): void => {
     viewMode = mode;
@@ -64,6 +103,36 @@ function bootstrapOffice(): void {
     if (isList) {
       renderListView(listStage, currentSnapshot, handleSelectAgent);
     }
+    updateChrome();
+  };
+
+  const applySnapshot = (snapshot: OfficeSnapshot): void => {
+    currentSnapshot = snapshot;
+    if (officeScene.webglAvailable) {
+      officeScene.updateSnapshot(currentSnapshot);
+    }
+    if (viewMode === 'list') {
+      renderListView(listStage, currentSnapshot, handleSelectAgent);
+    }
+    if (selectedAgentId !== null) {
+      const updated = currentSnapshot.agents.find((item) => item.id === selectedAgentId);
+      if (updated !== undefined) {
+        sheet.open(updated);
+      }
+    }
+    updateChrome();
+  };
+
+  const refreshSnapshot = async (): Promise<void> => {
+    try {
+      const next = await loadSnapshot('./snapshot.json');
+      applySnapshot(next);
+    } catch {
+      if (statusPill !== null) {
+        statusPill.textContent = 'تعذر تحديث البيانات';
+        statusPill.dataset['source'] = 'error';
+      }
+    }
   };
 
   if (officeScene.webglAvailable) {
@@ -74,7 +143,20 @@ function bootstrapOffice(): void {
     toggleBtn.hidden = true;
   }
 
-  window.__OFFICE_DEBUG__ = officeScene.getStats();
+  void refreshSnapshot();
+
+  // Poll snapshot.json every 30s (never calling GitHub API from the browser).
+  window.setInterval(() => {
+    if (!document.hidden) {
+      void refreshSnapshot();
+    }
+  }, POLL_INTERVAL_MS);
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      void refreshSnapshot();
+    }
+  });
 
   toggleBtn.addEventListener('click', () => {
     applyViewMode(viewMode === '3d' ? 'list' : '3d');
