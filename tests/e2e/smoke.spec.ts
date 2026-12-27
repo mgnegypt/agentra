@@ -152,6 +152,8 @@ test('updates 3D office and renders safe textContent when snapshot.json contains
   expect(debugStats?.agentCount).toBe(1);
 
   await page.getByRole('button', { name: 'قائمة' }).click();
-  await expect(page.getByText('<img src=x onerror=alert(1)> تحديث حقيقي من GitHub')).toBeVisible();
+  const safeNotes = page.getByText('<img src=x onerror=alert(1)> تحديث حقيقي من GitHub');
+  await expect(safeNotes).toHaveCount(2);
+  await expect(safeNotes.first()).toBeVisible();
   expect(injectedXssTriggered).toBe(false);
 });
