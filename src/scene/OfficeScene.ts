@@ -95,7 +95,8 @@ export class OfficeScene {
       0.1,
       120,
     );
-    this.updateCameraTransform();
+    this.camera.position.copy(this.target).add(this.cameraOffset);
+    this.camera.lookAt(this.target);
 
     this.matWood = this.trackMaterial(new THREE.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 0.78 }));
     this.matDarkWood = this.trackMaterial(new THREE.MeshStandardMaterial({ color: 0x3b2d26, roughness: 0.8 }));

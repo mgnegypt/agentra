@@ -28,6 +28,9 @@ test('renders RTL 3D office with all rooms, demo badge, and accessible list togg
   // Wait briefly for WebGL/Three.js frames to settle on mobile viewport.
   await page.waitForTimeout(800);
 
+  expect(pageErrors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+
   const debugStats = await page.evaluate(() => window.__OFFICE_DEBUG__);
   expect(debugStats?.roomCount).toBe(6);
   expect(debugStats?.agentCount).toBeGreaterThan(0);
