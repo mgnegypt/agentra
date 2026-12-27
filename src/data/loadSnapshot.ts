@@ -1,5 +1,24 @@
 import type { OfficeSnapshot } from './types.ts';
 
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isValidStats(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const stats = value as Record<string, unknown>;
+  return (
+    isFiniteNumber(stats['openTasks']) &&
+    isFiniteNumber(stats['verifiedDone']) &&
+    isFiniteNumber(stats['unverifiedDone']) &&
+    isFiniteNumber(stats['blockedCount']) &&
+    isFiniteNumber(stats['activeMeetings']) &&
+    isFiniteNumber(stats['ignoredComments'])
+  );
+}
+
 export function isValidSnapshot(value: unknown): value is OfficeSnapshot {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return false;
@@ -9,13 +28,12 @@ export function isValidSnapshot(value: unknown): value is OfficeSnapshot {
     record['schemaVersion'] === 1 &&
     typeof record['generatedAt'] === 'string' &&
     typeof record['repository'] === 'string' &&
-    (record['source'] === 'github' || record['source'] === 'empty' || record['source'] === 'demo') &&
+    (record['source'] === 'github' || record['source'] === 'empty') &&
     Array.isArray(record['tasks']) &&
     Array.isArray(record['events']) &&
     Array.isArray(record['agents']) &&
     Array.isArray(record['meetings']) &&
-    typeof record['stats'] === 'object' &&
-    record['stats'] !== null
+    isValidStats(record['stats'])
   );
 }
 

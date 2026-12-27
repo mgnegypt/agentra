@@ -163,6 +163,7 @@ async function fetchAllPages<T>(
 
 async function verifyProof(
   proofUrl: string | null,
+  action: 'done' | 'hire',
   repository: string,
   apiBaseUrl: string,
   token: string,
@@ -172,6 +173,10 @@ async function verifyProof(
 ): Promise<boolean> {
   const ref = parseGitHubProof(proofUrl, repository);
   if (ref === null) {
+    return false;
+  }
+
+  if (action === 'hire' && ref.kind !== 'pr') {
     return false;
   }
 
@@ -233,12 +238,12 @@ export async function buildSnapshotFromGitHub(
 
   const [rawIssues, rawComments] = await Promise.all([
     fetchAllPages<GitHubIssue>(
-      `${apiBaseUrl}/repos/${repository}/issues?state=all&per_page=100`,
+      `${apiBaseUrl}/repos/${repository}/issues?state=all&sort=created&direction=desc&per_page=100`,
       token,
       fetchImpl,
     ),
     fetchAllPages<GitHubComment>(
-      `${apiBaseUrl}/repos/${repository}/issues/comments?per_page=100`,
+      `${apiBaseUrl}/repos/${repository}/issues/comments?sort=created&direction=desc&per_page=100`,
       token,
       fetchImpl,
     ),
@@ -256,9 +261,10 @@ export async function buildSnapshotFromGitHub(
   const events: OfficeEvent[] = [];
   let ignoredComments = 0;
 
-  const sortedComments = [...rawComments].sort(
-    (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at),
-  );
+  const sortedComments = [...rawComments].sort((a, b) => {
+    const timeDiff = Date.parse(a.created_at) - Date.parse(b.created_at);
+    return timeDiff !== 0 ? timeDiff : a.id - b.id;
+  });
 
   for (const comment of sortedComments) {
     const issueNumber = parseIssueNumberFromUrl(comment.issue_url);
@@ -281,6 +287,7 @@ export async function buildSnapshotFromGitHub(
     if (payload.action === 'done' || payload.action === 'hire') {
       proofVerified = await verifyProof(
         payload.proof,
+        payload.action,
         repository,
         apiBaseUrl,
         token,

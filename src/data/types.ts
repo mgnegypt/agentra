@@ -102,7 +102,7 @@ export interface OfficeSnapshot {
   readonly schemaVersion: 1;
   readonly generatedAt: string;
   readonly repository: string;
-  readonly source: 'github' | 'empty' | 'demo';
+  readonly source: 'github' | 'empty';
   readonly tasks: readonly OfficeTask[];
   readonly events: readonly OfficeEvent[];
   readonly agents: readonly OfficeAgentState[];

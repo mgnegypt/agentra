@@ -2,7 +2,6 @@
   "name": "agentra",
   "version": "1.0.0",
   "description": "مكتب الوكلاء 3D — Agent Office",
-  "main": "index.js",
   "scripts": {
     "test": "vitest run",
     "dev": "vite",
@@ -23,7 +22,7 @@
     "url": "https://github.com/mgnegypt/agentra/issues"
   },
   "homepage": "https://github.com/mgnegypt/agentra#readme",
-  "private": "true",
+  "private": true,
   "dependencies": {
     "three": "0.188.0"
   },

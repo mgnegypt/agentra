@@ -3,6 +3,8 @@ import type { OfficeAgentState, OfficeSnapshot } from '../data/types.ts';
 import { OFFICE_BOUNDS, PALETTE, ROLE_COLORS, ROOM_BY_ID, ROOM_DEPTH, ROOM_WIDTH, ROOMS } from './layout.ts';
 import { createNameTagTexture, createRoomLabelTexture, createTaskBoardTexture } from './textures.ts';
 
+const DEFAULT_TARGET = new THREE.Vector3(0, 0.25, 0.4);
+
 interface AnimatedAgent {
   readonly id: string;
   readonly group: THREE.Group;
@@ -10,6 +12,42 @@ interface AnimatedAgent {
   readonly phase: number;
   readonly indicator: THREE.Object3D | null;
   readonly selectionRing: THREE.Mesh;
+}
+
+interface RoomPlaque {
+  readonly mesh: THREE.Mesh;
+  readonly label: string;
+  readonly accent: number;
+  texture: THREE.CanvasTexture;
+}
+
+function computeSnapshotKey(snapshot: OfficeSnapshot): string {
+  const statsKey = [
+    snapshot.stats.openTasks,
+    snapshot.stats.verifiedDone,
+    snapshot.stats.unverifiedDone,
+    snapshot.stats.blockedCount,
+    snapshot.stats.activeMeetings,
+    snapshot.stats.ignoredComments,
+  ]
+    .map((n) => String(n))
+    .join(',');
+  const tasksKey = snapshot.tasks
+    .map(
+      (task) =>
+        `${String(task.number)}:${task.state}:${task.title}:${task.assignedAgent ?? ''}:${task.lastAction ?? ''}:${task.lastStatus ?? ''}`,
+    )
+    .join('|');
+  const eventsKey = snapshot.events
+    .map((event) => `${event.id}:${event.agent}:${event.action}:${event.status}`)
+    .join('|');
+  const agentsKey = snapshot.agents
+    .map(
+      (agent) =>
+        `${agent.id}:${agent.room}:${agent.lastAction ?? ''}:${agent.lastStatus}:${String(agent.isHired)}`,
+    )
+    .join('|');
+  return `${snapshot.generatedAt}#${snapshot.source}#${String(snapshot.tasks.length)}#${String(snapshot.events.length)}#${String(snapshot.agents.length)}#${statsKey}#${tasksKey}#${eventsKey}#${agentsKey}`;
 }
 
 export interface OfficeSceneOptions {
@@ -36,17 +74,27 @@ export class OfficeScene {
   private readonly boardGroup = new THREE.Group();
   private readonly pickables: THREE.Object3D[] = [];
   private readonly animatedAgents: AnimatedAgent[] = [];
-  private readonly disposableTextures: THREE.Texture[] = [];
-  private readonly disposableMaterials: THREE.Material[] = [];
-  private readonly disposableGeometries: THREE.BufferGeometry[] = [];
+  private readonly staticTextures: THREE.Texture[] = [];
+  private readonly staticMaterials: THREE.Material[] = [];
+  private readonly staticGeometries: THREE.BufferGeometry[] = [];
+  private readonly agentTextures: THREE.Texture[] = [];
+  private readonly agentMaterials: THREE.Material[] = [];
+  private readonly agentGeometries: THREE.BufferGeometry[] = [];
+  private readonly roomPlaques: RoomPlaque[] = [];
   private readonly activePointers = new Map<number, { x: number; y: number }>();
 
+  private boardTexture: THREE.Texture | null = null;
   private resizeObserver: ResizeObserver | null = null;
+  private reducedMotionQuery: MediaQueryList | null = null;
+  private prefersReducedMotion = false;
+  private contextLost = false;
   private rafId: number | null = null;
   private disposed = false;
   private selectedAgentId: string | null = null;
+  private lastSnapshotKey: string | null = null;
+  private currentSnapshot: OfficeSnapshot | null = null;
 
-  private readonly target = new THREE.Vector3(0, 0.25, 0.4);
+  private readonly target = DEFAULT_TARGET.clone();
   private readonly cameraOffset = new THREE.Vector3(16, 20, 19);
   private zoomLevel = 1;
   private baseFrustumSize = 26;
@@ -135,6 +183,15 @@ export class OfficeScene {
 
     this.renderer = renderer;
 
+    const winWithMatchMedia = window as {
+      readonly matchMedia?: (query: string) => MediaQueryList;
+    };
+    if (typeof winWithMatchMedia.matchMedia === 'function') {
+      this.reducedMotionQuery = winWithMatchMedia.matchMedia('(prefers-reduced-motion: reduce)');
+      this.prefersReducedMotion = this.reducedMotionQuery.matches;
+      this.reducedMotionQuery.addEventListener('change', this.handleReducedMotionChange);
+    }
+
     if (this.webglAvailable && this.renderer !== null) {
       this.setupLighting();
       this.buildArchitecture();
@@ -142,16 +199,25 @@ export class OfficeScene {
       this.scene.add(this.boardGroup);
       this.scene.add(this.agentGroup);
       this.bindEvents(this.renderer.domElement);
-      this.startLoop();
+      this.watchFontsReady();
+      this.renderFrame();
+      this.syncLoopState();
     }
   }
 
   public updateSnapshot(snapshot: OfficeSnapshot): void {
-    if (!this.webglAvailable || this.renderer === null) {
+    if (!this.webglAvailable || this.renderer === null || this.disposed) {
       return;
     }
+    const nextKey = computeSnapshotKey(snapshot);
+    if (nextKey === this.lastSnapshotKey) {
+      return;
+    }
+    this.lastSnapshotKey = nextKey;
+    this.currentSnapshot = snapshot;
     this.updateTaskBoard(snapshot);
     this.rebuildAgents(snapshot.agents);
+    this.syncLoopState();
     this.renderFrame();
   }
 
@@ -175,7 +241,7 @@ export class OfficeScene {
 
   public resetView(): void {
     this.zoomLevel = 1;
-    this.target.set(-0.25, 0.4, -0.4);
+    this.target.copy(DEFAULT_TARGET);
     this.updateProjection();
     this.updateCameraTransform();
   }
@@ -191,22 +257,49 @@ export class OfficeScene {
 
   public dispose(): void {
     this.disposed = true;
-    if (this.rafId !== null) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
+    this.stopLoop();
+
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
 
-    for (const texture of this.disposableTextures) {
+    if (this.reducedMotionQuery !== null) {
+      this.reducedMotionQuery.removeEventListener('change', this.handleReducedMotionChange);
+      this.reducedMotionQuery = null;
+    }
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+
+    if (this.renderer !== null) {
+      this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
+      this.renderer.domElement.removeEventListener(
+        'webglcontextrestored',
+        this.handleContextRestored,
+      );
+    }
+
+    this.disposeAgentResources();
+
+    this.boardTexture?.dispose();
+    this.boardTexture = null;
+
+    for (const plaque of this.roomPlaques) {
+      plaque.texture.dispose();
+    }
+    this.roomPlaques.length = 0;
+
+    for (const texture of this.staticTextures) {
       texture.dispose();
     }
-    for (const material of this.disposableMaterials) {
+    this.staticTextures.length = 0;
+
+    for (const material of this.staticMaterials) {
       material.dispose();
     }
-    for (const geometry of this.disposableGeometries) {
+    this.staticMaterials.length = 0;
+
+    for (const geometry of this.staticGeometries) {
       geometry.dispose();
     }
+    this.staticGeometries.length = 0;
 
     if (this.renderer !== null) {
       this.renderer.domElement.remove();
@@ -215,18 +308,84 @@ export class OfficeScene {
   }
 
   private trackGeometry<T extends THREE.BufferGeometry>(geometry: T): T {
-    this.disposableGeometries.push(geometry);
+    this.staticGeometries.push(geometry);
     return geometry;
   }
 
   private trackMaterial<T extends THREE.Material>(material: T): T {
-    this.disposableMaterials.push(material);
+    this.staticMaterials.push(material);
     return material;
   }
 
-  private trackTexture<T extends THREE.Texture>(texture: T): T {
-    this.disposableTextures.push(texture);
+  private trackAgentGeometry<T extends THREE.BufferGeometry>(geometry: T): T {
+    this.agentGeometries.push(geometry);
+    return geometry;
+  }
+
+  private trackAgentMaterial<T extends THREE.Material>(material: T): T {
+    this.agentMaterials.push(material);
+    return material;
+  }
+
+  private trackAgentTexture<T extends THREE.Texture>(texture: T): T {
+    this.agentTextures.push(texture);
     return texture;
+  }
+
+  private disposeAgentResources(): void {
+    for (const texture of this.agentTextures) {
+      texture.dispose();
+    }
+    this.agentTextures.length = 0;
+
+    for (const material of this.agentMaterials) {
+      material.dispose();
+    }
+    this.agentMaterials.length = 0;
+
+    for (const geometry of this.agentGeometries) {
+      geometry.dispose();
+    }
+    this.agentGeometries.length = 0;
+  }
+
+  private watchFontsReady(): void {
+    const docWithFonts = document as { readonly fonts?: FontFaceSet };
+    const fontSet = docWithFonts.fonts;
+    if (fontSet === undefined) {
+      return;
+    }
+    void fontSet.ready.then(
+      () => {
+        if (this.disposed || !this.webglAvailable || this.renderer === null) {
+          return;
+        }
+        this.refreshRoomPlaques();
+        if (this.currentSnapshot !== null) {
+          this.updateTaskBoard(this.currentSnapshot);
+          this.rebuildAgents(this.currentSnapshot.agents);
+          this.syncLoopState();
+        }
+        this.renderFrame();
+      },
+      () => {
+        // Keep fallback font rendering if font loading rejects.
+      },
+    );
+  }
+
+  private refreshRoomPlaques(): void {
+    for (const plaque of this.roomPlaques) {
+      const mat = plaque.mesh.material;
+      if (!(mat instanceof THREE.MeshBasicMaterial)) {
+        continue;
+      }
+      plaque.texture.dispose();
+      const nextTexture = createRoomLabelTexture(plaque.label, plaque.accent);
+      plaque.texture = nextTexture;
+      mat.map = nextTexture;
+      mat.needsUpdate = true;
+    }
   }
 
   private computeBaseFrustum(width: number, height: number): number {
@@ -390,7 +549,7 @@ export class OfficeScene {
 
     const plaqueGeo = this.trackGeometry(new THREE.PlaneGeometry(3.4, 0.64));
     for (const room of ROOMS) {
-      const plaqueTex = this.trackTexture(createRoomLabelTexture(room.label, room.accent));
+      const plaqueTex = createRoomLabelTexture(room.label, room.accent);
       const plaqueMat = this.trackMaterial(
         new THREE.MeshBasicMaterial({ map: plaqueTex, transparent: true }),
       );
@@ -398,6 +557,12 @@ export class OfficeScene {
       plaque.rotation.x = -Math.PI / 2;
       plaque.position.set(room.centerX, 0.095, room.centerZ + ROOM_DEPTH / 2 - 0.68);
       this.scene.add(plaque);
+      this.roomPlaques.push({
+        mesh: plaque,
+        label: room.label,
+        accent: room.accent,
+        texture: plaqueTex,
+      });
 
       this.populateRoomFurniture(room.id, room.centerX, room.centerZ);
     }
@@ -615,8 +780,9 @@ export class OfficeScene {
     if (!(mat instanceof THREE.MeshBasicMaterial)) {
       return;
     }
-    mat.map?.dispose();
-    const texture = this.trackTexture(createTaskBoardTexture(snapshot));
+    this.boardTexture?.dispose();
+    const texture = createTaskBoardTexture(snapshot);
+    this.boardTexture = texture;
     mat.map = texture;
     mat.color.setHex(0xffffff);
     mat.needsUpdate = true;
@@ -631,6 +797,7 @@ export class OfficeScene {
     }
     this.pickables.length = 0;
     this.animatedAgents.length = 0;
+    this.disposeAgentResources();
 
     const roomOccupancy = new Map<string, number>();
 
@@ -649,16 +816,16 @@ export class OfficeScene {
       group.userData['agentId'] = agent.id;
 
       const colorHex = ROLE_COLORS[agent.role];
-      const bodyMat = this.trackMaterial(
+      const bodyMat = this.trackAgentMaterial(
         new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.55 }),
       );
-      const headMat = this.trackMaterial(
+      const headMat = this.trackAgentMaterial(
         new THREE.MeshStandardMaterial({ color: PALETTE.ivory, roughness: 0.68 }),
       );
 
       // Selection ring on the floor
-      const ringGeo = this.trackGeometry(new THREE.RingGeometry(0.46, 0.62, 20));
-      const ringMat = this.trackMaterial(
+      const ringGeo = this.trackAgentGeometry(new THREE.RingGeometry(0.46, 0.62, 20));
+      const ringMat = this.trackAgentMaterial(
         new THREE.MeshBasicMaterial({ color: PALETTE.gold, side: THREE.DoubleSide }),
       );
       const selectionRing = new THREE.Mesh(ringGeo, ringMat);
@@ -670,8 +837,8 @@ export class OfficeScene {
       // Body (distinct silhouette per role)
       const bodyGeo =
         agent.role === 'designer' || agent.role === 'hr'
-          ? this.trackGeometry(new THREE.ConeGeometry(0.36, 0.96, 8))
-          : this.trackGeometry(new THREE.CylinderGeometry(0.24, 0.34, 0.96, 8));
+          ? this.trackAgentGeometry(new THREE.ConeGeometry(0.36, 0.96, 8))
+          : this.trackAgentGeometry(new THREE.CylinderGeometry(0.24, 0.34, 0.96, 8));
       const body = new THREE.Mesh(bodyGeo, bodyMat);
       body.position.y = 0.48;
       body.userData['agentId'] = agent.id;
@@ -679,7 +846,7 @@ export class OfficeScene {
       this.pickables.push(body);
 
       // Head
-      const headGeo = this.trackGeometry(new THREE.SphereGeometry(0.26, 10, 8));
+      const headGeo = this.trackAgentGeometry(new THREE.SphereGeometry(0.26, 10, 8));
       const head = new THREE.Mesh(headGeo, headMat);
       head.position.y = 1.18;
       head.userData['agentId'] = agent.id;
@@ -688,25 +855,25 @@ export class OfficeScene {
 
       // Role-specific accessory
       if (agent.role === 'ceo' || agent.role === 'manager') {
-        const badgeGeo = this.trackGeometry(new THREE.BoxGeometry(0.18, 0.18, 0.08));
+        const badgeGeo = this.trackAgentGeometry(new THREE.BoxGeometry(0.18, 0.18, 0.08));
         const badge = new THREE.Mesh(badgeGeo, this.matGold);
         badge.position.set(0, 0.68, 0.28);
         group.add(badge);
       } else if (agent.role === 'designer') {
-        const beretGeo = this.trackGeometry(new THREE.CylinderGeometry(0.28, 0.22, 0.1, 8));
+        const beretGeo = this.trackAgentGeometry(new THREE.CylinderGeometry(0.28, 0.22, 0.1, 8));
         const beret = new THREE.Mesh(beretGeo, bodyMat);
         beret.position.y = 1.42;
         group.add(beret);
       } else if (agent.role === 'dev') {
-        const visorGeo = this.trackGeometry(new THREE.BoxGeometry(0.38, 0.09, 0.12));
+        const visorGeo = this.trackAgentGeometry(new THREE.BoxGeometry(0.38, 0.09, 0.12));
         const visor = new THREE.Mesh(visorGeo, this.matGold);
         visor.position.set(0, 1.21, 0.22);
         group.add(visor);
       }
 
       // Floating nameplate sprite
-      const tagTex = this.trackTexture(createNameTagTexture(agent.id, colorHex));
-      const tagMat = this.trackMaterial(
+      const tagTex = this.trackAgentTexture(createNameTagTexture(agent.id, colorHex));
+      const tagMat = this.trackAgentMaterial(
         new THREE.SpriteMaterial({ map: tagTex, transparent: true, depthTest: false }),
       );
       const tag = new THREE.Sprite(tagMat);
@@ -737,8 +904,8 @@ export class OfficeScene {
 
   private buildStatusIndicator(agent: OfficeAgentState): THREE.Object3D | null {
     if (agent.lastAction === 'blocked') {
-      const geo = this.trackGeometry(new THREE.OctahedronGeometry(0.26, 0));
-      const mat = this.trackMaterial(
+      const geo = this.trackAgentGeometry(new THREE.OctahedronGeometry(0.26, 0));
+      const mat = this.trackAgentMaterial(
         new THREE.MeshStandardMaterial({
           color: PALETTE.blocked,
           emissive: PALETTE.blocked,
@@ -750,33 +917,33 @@ export class OfficeScene {
     }
 
     if (agent.lastAction === 'progress') {
-      const geo = this.trackGeometry(new THREE.BoxGeometry(0.38, 0.24, 0.14));
+      const geo = this.trackAgentGeometry(new THREE.BoxGeometry(0.38, 0.24, 0.14));
       return new THREE.Mesh(geo, this.matIvory);
     }
 
     if (agent.lastAction === 'done') {
       if (agent.lastStatus === 'verified') {
-        const geo = this.trackGeometry(new THREE.OctahedronGeometry(0.24, 0));
+        const geo = this.trackAgentGeometry(new THREE.OctahedronGeometry(0.24, 0));
         return new THREE.Mesh(geo, this.matGold);
       }
-      const geo = this.trackGeometry(new THREE.TorusGeometry(0.2, 0.055, 6, 12));
-      const mat = this.trackMaterial(
+      const geo = this.trackAgentGeometry(new THREE.TorusGeometry(0.2, 0.055, 6, 12));
+      const mat = this.trackAgentMaterial(
         new THREE.MeshStandardMaterial({ color: PALETTE.amber, emissive: PALETTE.amber, emissiveIntensity: 0.4 }),
       );
       return new THREE.Mesh(geo, mat);
     }
 
     if (agent.lastAction === 'review') {
-      const geo = this.trackGeometry(new THREE.OctahedronGeometry(0.2, 0));
-      const mat = this.trackMaterial(
+      const geo = this.trackAgentGeometry(new THREE.OctahedronGeometry(0.2, 0));
+      const mat = this.trackAgentMaterial(
         new THREE.MeshStandardMaterial({ color: PALETTE.review, emissive: PALETTE.review, emissiveIntensity: 0.35 }),
       );
       return new THREE.Mesh(geo, mat);
     }
 
     if (agent.lastAction === 'hire') {
-      const geo = this.trackGeometry(new THREE.TorusGeometry(0.22, 0.05, 6, 14));
-      const mat = this.trackMaterial(
+      const geo = this.trackAgentGeometry(new THREE.TorusGeometry(0.22, 0.05, 6, 14));
+      const mat = this.trackAgentMaterial(
         new THREE.MeshStandardMaterial({
           color: agent.lastStatus === 'verified' ? PALETTE.gold : PALETTE.amber,
           emissive: agent.lastStatus === 'verified' ? PALETTE.gold : PALETTE.amber,
@@ -874,6 +1041,48 @@ export class OfficeScene {
       },
       { passive: false },
     );
+
+    dom.addEventListener('webglcontextlost', this.handleContextLost);
+    dom.addEventListener('webglcontextrestored', this.handleContextRestored);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
+  }
+
+  private readonly handleReducedMotionChange = (event: MediaQueryListEvent): void => {
+    this.prefersReducedMotion = event.matches;
+    if (this.prefersReducedMotion) {
+      this.resetAnimatedAgentPoses();
+    }
+    this.syncLoopState();
+    this.renderFrame();
+  };
+
+  private readonly handleVisibilityChange = (): void => {
+    this.syncLoopState();
+    if (!document.hidden) {
+      this.renderFrame();
+    }
+  };
+
+  private readonly handleContextLost = (event: Event): void => {
+    event.preventDefault();
+    this.contextLost = true;
+    this.stopLoop();
+  };
+
+  private readonly handleContextRestored = (): void => {
+    this.contextLost = false;
+    this.renderFrame();
+    this.syncLoopState();
+  };
+
+  private resetAnimatedAgentPoses(): void {
+    for (const agent of this.animatedAgents) {
+      agent.group.position.y = agent.baseY;
+      if (agent.indicator !== null) {
+        agent.indicator.rotation.y = 0;
+        agent.indicator.scale.setScalar(1);
+      }
+    }
   }
 
   private computePinchDistance(): number | null {
@@ -927,33 +1136,59 @@ export class OfficeScene {
     }
   }
 
-  private startLoop(): void {
-    const tick = (): void => {
-      if (this.disposed) {
-        return;
-      }
-      this.rafId = requestAnimationFrame(tick);
-      if (document.hidden) {
-        return;
-      }
-
-      const elapsed = (performance.now() - this.clockStart) / 1000;
-      for (const agent of this.animatedAgents) {
-        agent.group.position.y = agent.baseY + Math.sin(elapsed * 2.1 + agent.phase) * 0.035;
-        if (agent.indicator !== null) {
-          agent.indicator.rotation.y = elapsed * 1.6 + agent.phase;
-          const pulse = 1 + Math.sin(elapsed * 3.5 + agent.phase) * 0.08;
-          agent.indicator.scale.setScalar(pulse);
-        }
-      }
-
-      this.renderFrame();
-    };
-    this.rafId = requestAnimationFrame(tick);
+  private shouldAnimate(): boolean {
+    return (
+      !this.disposed &&
+      this.webglAvailable &&
+      this.renderer !== null &&
+      !this.contextLost &&
+      !this.prefersReducedMotion &&
+      !document.hidden &&
+      this.animatedAgents.length > 0
+    );
   }
 
+  private syncLoopState(): void {
+    if (this.shouldAnimate()) {
+      if (this.rafId === null) {
+        this.rafId = requestAnimationFrame(this.tick);
+      }
+    } else {
+      this.stopLoop();
+    }
+  }
+
+  private stopLoop(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  }
+
+  private readonly tick = (): void => {
+    this.rafId = null;
+    if (!this.shouldAnimate()) {
+      return;
+    }
+
+    const elapsed = (performance.now() - this.clockStart) / 1000;
+    for (const agent of this.animatedAgents) {
+      agent.group.position.y = agent.baseY + Math.sin(elapsed * 2.1 + agent.phase) * 0.035;
+      if (agent.indicator !== null) {
+        agent.indicator.rotation.y = elapsed * 1.6 + agent.phase;
+        const pulse = 1 + Math.sin(elapsed * 3.5 + agent.phase) * 0.08;
+        agent.indicator.scale.setScalar(pulse);
+      }
+    }
+
+    this.renderFrame();
+    if (this.shouldAnimate()) {
+      this.rafId = requestAnimationFrame(this.tick);
+    }
+  };
+
   private renderFrame(): void {
-    if (this.renderer === null || this.disposed) {
+    if (this.renderer === null || this.disposed || this.contextLost) {
       return;
     }
     this.renderer.render(this.scene, this.camera);
