@@ -380,6 +380,22 @@
     justify-content: space-between;
   }
 
+  .meeting-entries {
+    display: grid;
+    gap: 0.35rem;
+    padding-inline-start: 0.75rem;
+    border-inline-start: 2px solid rgb(210 159 34 / 0.45);
+  }
+
+  .meeting-entry {
+    font-size: 0.875rem;
+    color: var(--color-ivory-muted);
+  }
+
+  .meeting-entry strong {
+    color: var(--color-gold);
+  }
+
   .pill {
     display: inline-flex;
     align-items: center;

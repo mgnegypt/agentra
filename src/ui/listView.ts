@@ -70,7 +70,9 @@ export function renderListView(
       mainCol.className = 'agent-row-main';
 
       const name = document.createElement('strong');
-      name.textContent = `${agent.id} — ${ROLE_LABELS[agent.role]}`;
+      name.textContent = agent.isHired
+        ? `${agent.id} — ${ROLE_LABELS[agent.role]} (مُعيّن ✓)`
+        : `${agent.id} — ${ROLE_LABELS[agent.role]}`;
       const note = document.createElement('span');
       note.className = 'agent-row-note';
       note.textContent = agent.lastNote;
@@ -105,14 +107,80 @@ export function renderListView(
   }
   container.appendChild(agentsSection);
 
+  // Meetings section
+  if (snapshot.meetings.length > 0) {
+    const meetingsSection = document.createElement('section');
+    meetingsSection.className = 'list-section';
+    const meetingsHeading = document.createElement('h2');
+    meetingsHeading.textContent = 'الاجتماعات';
+    meetingsSection.appendChild(meetingsHeading);
+
+    const meetingList = document.createElement('ul');
+    meetingList.className = 'card-list';
+
+    for (const meeting of snapshot.meetings) {
+      const li = document.createElement('li');
+      li.className = 'task-row';
+
+      const head = document.createElement('div');
+      head.className = 'task-row-head';
+
+      if (isSafeHttpUrl(meeting.url)) {
+        const link = document.createElement('a');
+        link.href = meeting.url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = `#${String(meeting.issueNumber)} ${meeting.title}`;
+        head.appendChild(link);
+      } else {
+        const span = document.createElement('span');
+        span.textContent = `#${String(meeting.issueNumber)} ${meeting.title}`;
+        head.appendChild(span);
+      }
+
+      const statePill = document.createElement('span');
+      statePill.className = 'pill';
+      statePill.textContent = meeting.state === 'open' ? 'جاري' : 'مُقفل بمحضر';
+      head.appendChild(statePill);
+      li.appendChild(head);
+
+      if (meeting.entries.length === 0) {
+        const noEntries = document.createElement('p');
+        noEntries.className = 'agent-row-note';
+        noEntries.textContent = 'بانتظار مداخلات الفريق (action: say).';
+        li.appendChild(noEntries);
+      } else {
+        const transcript = document.createElement('ol');
+        transcript.className = 'meeting-entries';
+        for (const entry of meeting.entries) {
+          const item = document.createElement('li');
+          item.className = 'meeting-entry';
+          const speaker = document.createElement('strong');
+          speaker.textContent = `${entry.agent}: `;
+          const text = document.createElement('span');
+          text.textContent = entry.note;
+          item.append(speaker, text);
+          transcript.appendChild(item);
+        }
+        li.appendChild(transcript);
+      }
+
+      meetingList.appendChild(li);
+    }
+
+    meetingsSection.appendChild(meetingList);
+    container.appendChild(meetingsSection);
+  }
+
   // Tasks section
   const tasksSection = document.createElement('section');
   tasksSection.className = 'list-section';
   const tasksHeading = document.createElement('h2');
-  tasksHeading.textContent = 'المهام والاجتماعات';
+  tasksHeading.textContent = 'المهام';
   tasksSection.appendChild(tasksHeading);
 
-  if (snapshot.tasks.length === 0) {
+  const regularTasks = snapshot.tasks.filter((task) => !task.isMeeting);
+  if (regularTasks.length === 0) {
     const empty = document.createElement('p');
     empty.className = 'empty-copy';
     empty.textContent = 'لا توجد مهام مسجلة حالياً.';
@@ -120,7 +188,7 @@ export function renderListView(
   } else {
     const list = document.createElement('ul');
     list.className = 'card-list';
-    for (const task of snapshot.tasks) {
+    for (const task of regularTasks) {
       const li = document.createElement('li');
       li.className = 'task-row';
 
@@ -142,7 +210,12 @@ export function renderListView(
 
       const tag = document.createElement('span');
       tag.className = 'pill';
-      tag.textContent = task.isMeeting ? 'اجتماع' : task.state === 'open' ? 'مفتوحة' : 'مغلقة';
+      if (task.lastAction === 'done') {
+        tag.dataset['status'] = task.lastStatus ?? 'unverified';
+        tag.textContent = verificationLabel(task.lastStatus ?? 'unverified');
+      } else {
+        tag.textContent = task.state === 'open' ? 'مفتوحة' : 'مغلقة';
+      }
       head.appendChild(tag);
 
       const sub = document.createElement('p');
