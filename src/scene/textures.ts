@@ -82,25 +82,24 @@ export function createTaskBoardTexture(snapshot: OfficeSnapshot): THREE.CanvasTe
     ctx.strokeRect(14, 14, canvas.width - 28, canvas.height - 28);
 
     ctx.fillStyle = 'rgba(93, 0, 24, 0.45)';
-    ctx.fillRect(24, 24, canvas.width - 48, 82);
+    ctx.fillRect(24, 24, canvas.width - 48, 102);
 
     ctx.direction = 'rtl';
     ctx.textBaseline = 'middle';
 
     // Header title
-    ctx.textAlign = 'right';
+    ctx.textAlign = 'center';
     ctx.fillStyle = '#f2ead8';
-    ctx.font = '700 44px "Amiri", "IBM Plex Sans Arabic", serif';
+    ctx.font = '700 40px "Amiri", "IBM Plex Sans Arabic", serif';
     const headerTitle =
       snapshot.source === 'demo' ? 'لوحة مهام اليوم · تجريبي' : 'لوحة مهام اليوم';
-    ctx.fillText(headerTitle, canvas.width - 52, 65);
+    ctx.fillText(headerTitle, canvas.width / 2, 56);
 
-    // Quick stats on left side of header
-    ctx.textAlign = 'left';
+    // Quick stats row centered cleanly below the title
     ctx.fillStyle = '#d29f22';
-    ctx.font = '600 26px "IBM Plex Sans Arabic", sans-serif';
-    const summary = `مفتوحة: ${String(snapshot.stats.openTasks)}  |  متحقق: ${String(snapshot.stats.verifiedDone)}  |  متعطل: ${String(snapshot.stats.blockedCount)}`;
-    ctx.fillText(summary, 52, 66);
+    ctx.font = '600 22px "IBM Plex Sans Arabic", sans-serif';
+    const summary = `مفتوحة: ${String(snapshot.stats.openTasks)}  ·  متحقق: ${String(snapshot.stats.verifiedDone)}  ·  متعطل: ${String(snapshot.stats.blockedCount)}`;
+    ctx.fillText(summary, canvas.width / 2, 98);
 
     const visibleTasks = snapshot.tasks.filter((task) => !task.isMeeting).slice(0, 4);
     if (visibleTasks.length === 0) {
@@ -110,7 +109,7 @@ export function createTaskBoardTexture(snapshot: OfficeSnapshot): THREE.CanvasTe
       ctx.fillText('مفيش مهام. افتح Issue جديد', canvas.width / 2, 238);
     } else {
       visibleTasks.forEach((task, index) => {
-        const y = 148 + index * 54;
+        const y = 166 + index * 50;
         ctx.fillStyle = index % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.015)';
         ctx.fillRect(42, y - 22, canvas.width - 84, 44);
 

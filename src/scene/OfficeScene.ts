@@ -175,7 +175,7 @@ export class OfficeScene {
 
   public resetView(): void {
     this.zoomLevel = 1;
-    this.target.set(0, 0.25, 0.4);
+    this.target.set(-0.25, 0.4, -0.4);
     this.updateProjection();
     this.updateCameraTransform();
   }
@@ -231,14 +231,14 @@ export class OfficeScene {
 
   private computeBaseFrustum(width: number, height: number): number {
     const aspect = width / height;
-    // Frame the full 2x3 isometric footprint inside narrow Android portrait screens.
+    // Frame the full 2x3 isometric footprint and golden wall board inside narrow Android portrait screens.
     if (aspect < 0.75) {
-      return 33;
+      return 44;
     }
     if (aspect < 1.1) {
-      return 27;
+      return 32;
     }
-    return 23;
+    return 24;
   }
 
   private updateProjection(): void {
