@@ -1,0 +1,119 @@
+@layer reset, base, theme, components;
+
+@layer theme {
+  :root {
+    --color-night: #19171b;
+    --color-slate: #252628;
+    --color-gold: #d29f22;
+    --color-burgundy: #5d0018;
+    --color-ivory: #f2ead8;
+    --color-ivory-muted: #c8bfa9;
+
+    --font-display: 'Amiri', Georgia, serif;
+    --font-body: 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
+
+    --surface-bg: var(--color-night);
+    --surface-panel: var(--color-slate);
+    --surface-accent: var(--color-burgundy);
+    --text-primary: var(--color-ivory);
+    --text-muted: var(--color-ivory-muted);
+    --accent-gold: var(--color-gold);
+  }
+}
+
+@layer reset {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+  }
+
+  h1,
+  h2,
+  h3,
+  p {
+    margin-block: 0;
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background-color: var(--surface-bg);
+    color: var(--text-primary);
+    font-family: var(--font-body);
+    line-height: 1.6;
+    text-align: start;
+  }
+
+  body {
+    min-block-size: 100dvh;
+    overflow-wrap: break-word;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    line-height: 1.25;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  :where(a:any-link, button):focus-visible {
+    outline: 3px solid var(--accent-gold);
+    outline-offset: 3px;
+  }
+}
+
+@layer components {
+  .office-shell {
+    box-sizing: border-box;
+    min-block-size: 100dvh;
+    display: grid;
+    place-items: center;
+    padding-block-start: max(1.5rem, env(safe-area-inset-top, 0px));
+    padding-block-end: max(1.5rem, env(safe-area-inset-bottom, 0px));
+    padding-inline-start: max(1.25rem, env(safe-area-inset-left, 0px));
+    padding-inline-end: max(1.25rem, env(safe-area-inset-right, 0px));
+    background:
+      radial-gradient(circle at 50% 0%, rgb(93 0 24 / 0.28), transparent 55%),
+      var(--surface-bg);
+  }
+
+  .empty-stage {
+    box-sizing: border-box;
+    inline-size: min(100%, 30rem);
+    display: grid;
+    gap: 0.875rem;
+    justify-items: center;
+    text-align: center;
+    padding-block: 2.5rem;
+    padding-inline: 1.75rem;
+    background-color: var(--surface-panel);
+    border: 1px solid rgb(210 159 34 / 0.45);
+    border-radius: 1rem;
+    box-shadow: 0 18px 40px rgb(0 0 0 / 0.35);
+  }
+
+  .eyebrow {
+    font-size: 0.875rem;
+    letter-spacing: 0.06em;
+    color: var(--accent-gold);
+    direction: ltr;
+  }
+
+  #office-title {
+    font-size: clamp(2rem, 1.4rem + 3vw, 3rem);
+    color: var(--text-primary);
+  }
+
+  .empty-message {
+    max-inline-size: 28ch;
+    font-size: clamp(1rem, 0.95rem + 0.5vw, 1.125rem);
+    color: var(--text-muted);
+  }
+}
