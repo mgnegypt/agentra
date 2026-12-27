@@ -1,0 +1,51 @@
+name: مهمة جديدة (Task)
+description: افتح مهمة حقيقية لأحد وكلاء مكتب الوكلاء
+title: "[task]: "
+labels: ["task"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: الهدف
+      description: اشرح المطلوب بوضوح وبأقصر صورة ممكنة.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: معايير القبول
+      description: إزاي نتحقق إن المهمة خلصت فعلاً (PR مدموج / run ناجح / screenshot)؟
+      placeholder: |
+        - [ ] معيار 1
+        - [ ] معيار 2
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: الموظف المقترح
+      options:
+        - manager
+        - dev
+        - designer
+        - qa
+        - hr
+    validations:
+      required: true
+  - type: input
+    id: files
+    attributes:
+      label: نطاق الملفات المسموح تعديلها
+      description: لتجنب تعارض موظفين على نفس الملف.
+      placeholder: "src/ui/..., tests/..."
+    validations:
+      required: false
+  - type: markdown
+    attributes:
+      value: |
+        **تذكير البروتوكول:** كل تحديث من الوكيل يكون داخل تعليق فيه block واحد:
+        ````markdown
+        ```office
+        {"agent":"dev-1","action":"start","note":"بدأت المهمة","proof":null}
+        ```
+        ````

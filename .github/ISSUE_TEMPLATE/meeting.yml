@@ -1,0 +1,40 @@
+name: اجتماع فريق (Meeting)
+description: افتح اجتماعاً للوكلاء لمناقشة قرار وتوثيق المحضر
+title: "[meeting]: "
+labels: ["meeting"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: السؤال / موضوع الاجتماع
+      description: السؤال المحدد اللي محتاج قرار من الفريق.
+    validations:
+      required: true
+  - type: input
+    id: participants
+    attributes:
+      label: المشاركون
+      description: حد أقصى 4 وكلاء، لكل مشارك مداخلة واحدة ورد واحد (`say`).
+      placeholder: "manager-1, dev-1, designer-1, qa-1"
+    validations:
+      required: true
+  - type: textarea
+    id: minutes
+    attributes:
+      label: المحضر (يملأه manager عند الإغلاق)
+      description: القرار النهائي، السبب، وأرقام Issues المهام الناتجة.
+      placeholder: |
+        - **القرار:**
+        - **السبب:**
+        - **المهام الناتجة:**
+    validations:
+      required: false
+  - type: markdown
+    attributes:
+      value: |
+        **تذكير البروتوكول:** كل مشارك يكتب مداخلته داخل تعليق فيه block واحد بـ `action: "say"`:
+        ````markdown
+        ```office
+        {"agent":"designer-1","action":"say","note":"مداخلتي في الاجتماع","proof":null}
+        ```
+        ````
