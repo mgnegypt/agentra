@@ -18,6 +18,14 @@ export default defineConfig({
       name: 'android-mobile',
       use: {
         ...devices['Pixel 7'],
+        launchOptions: {
+          args: [
+            '--use-gl=angle',
+            '--use-angle=swiftshader',
+            '--enable-unsafe-swiftshader',
+            '--ignore-gpu-blocklist',
+          ],
+        },
       },
     },
   ],

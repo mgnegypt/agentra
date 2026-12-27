@@ -14,13 +14,37 @@
     >
   </head>
   <body>
-    <main id="app" class="office-shell">
-      <section class="empty-stage" aria-labelledby="office-title">
-        <p class="eyebrow">MGN Studio · Phase 1</p>
-        <h1 id="office-title">مكتب الوكلاء</h1>
-        <p class="empty-message" id="empty-message">مفيش مهام. افتح Issue جديد</p>
-      </section>
-    </main>
+    <div id="app" class="office-app">
+      <header class="top-bar">
+        <div class="brand">
+          <h1 id="office-title">مكتب الوكلاء</h1>
+          <span id="source-badge" class="source-badge" hidden>تجريبي</span>
+        </div>
+        <div class="toolbar">
+          <button
+            id="toggle-view-btn"
+            type="button"
+            class="action-btn"
+            aria-pressed="false"
+          >
+            قائمة
+          </button>
+        </div>
+      </header>
+
+      <main class="office-main">
+        <div id="scene-stage" class="scene-stage" aria-label="عرض المكتب ثلاثي الأبعاد">
+          <div id="scene-controls" class="scene-controls" aria-label="أدوات الكاميرا">
+            <button id="zoom-in-btn" type="button" class="icon-btn" aria-label="تكبير">+</button>
+            <button id="zoom-out-btn" type="button" class="icon-btn" aria-label="تصغير">−</button>
+            <button id="reset-view-btn" type="button" class="icon-btn" aria-label="إعادة ضبط العرض">⟲</button>
+          </div>
+          <p id="scene-hint" class="scene-hint">اسحب للتحريك · اضغط على موظف للتفاصيل</p>
+        </div>
+
+        <div id="list-stage" class="list-stage" hidden></div>
+      </main>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
