@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+screenshots/
+public/snapshot.json
+.env
+.env.*
+!.env.example
+*.log
