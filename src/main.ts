@@ -1,4 +1,4 @@
-import { formatShortTime } from './data/labels.ts';
+import { ROLE_LABELS, formatShortTime } from './data/labels.ts';
 import { loadSnapshot } from './data/loadSnapshot.ts';
 import type { OfficeSnapshot } from './data/types.ts';
 import { OfficeScene, type OfficeSceneStats } from './scene/OfficeScene.ts';
@@ -39,6 +39,7 @@ function createFallbackEmptySnapshot(): OfficeSnapshot {
 
 function bootstrapOffice(): void {
   const sceneStage = document.getElementById('scene-stage');
+  const sceneAgentsBar = document.getElementById('scene-agents-bar');
   const listStage = document.getElementById('list-stage');
   const toggleBtn = document.getElementById('toggle-view-btn');
   const statusPill = document.getElementById('status-pill');
@@ -56,9 +57,35 @@ function bootstrapOffice(): void {
   let viewMode: ViewMode = '3d';
   let officeScene: OfficeScene | null = null;
 
+  const setStatusPill = (nextText: string, nextSource: string): void => {
+    if (statusPill === null) {
+      return;
+    }
+    if (!statusPill.hasAttribute('aria-live')) {
+      statusPill.setAttribute('aria-live', 'polite');
+    }
+    if (statusPill.textContent !== nextText) {
+      statusPill.textContent = nextText;
+    }
+    if (statusPill.dataset['source'] !== nextSource) {
+      statusPill.dataset['source'] = nextSource;
+    }
+  };
+
+  const syncSceneAgentsSelection = (): void => {
+    if (sceneAgentsBar === null) {
+      return;
+    }
+    for (const child of sceneAgentsBar.querySelectorAll<HTMLButtonElement>('button.agent-chip')) {
+      const isSelected = child.dataset['agentId'] === selectedAgentId;
+      child.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+    }
+  };
+
   const sheet = new AgentBottomSheet(document.body, () => {
     selectedAgentId = null;
     officeScene?.setSelectedAgent(null);
+    syncSceneAgentsSelection();
   });
 
   const handleSelectAgent = (agentId: string): void => {
@@ -68,7 +95,74 @@ function bootstrapOffice(): void {
     }
     selectedAgentId = agent.id;
     officeScene?.setSelectedAgent(agent.id);
-    sheet.open(agent);
+    syncSceneAgentsSelection();
+    sheet.open(agent, currentSnapshot);
+  };
+
+  const renderSceneAgentsBar = (): void => {
+    if (sceneAgentsBar === null) {
+      return;
+    }
+    const shouldHide = viewMode === 'list' || currentSnapshot.agents.length === 0;
+    sceneAgentsBar.hidden = shouldHide;
+    if (shouldHide) {
+      sceneAgentsBar.replaceChildren();
+      return;
+    }
+
+    const existingButtons = Array.from(
+      sceneAgentsBar.querySelectorAll<HTMLButtonElement>('button.agent-chip'),
+    );
+    const sameIds =
+      existingButtons.length === currentSnapshot.agents.length &&
+      existingButtons.every(
+        (btn, index) => btn.dataset['agentId'] === currentSnapshot.agents[index]?.id,
+      );
+
+    if (!sameIds) {
+      sceneAgentsBar.replaceChildren();
+      for (const agent of currentSnapshot.agents) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'agent-chip';
+        chip.dataset['agentId'] = agent.id;
+
+        const dot = document.createElement('span');
+        dot.className = 'agent-chip-dot';
+        dot.setAttribute('aria-hidden', 'true');
+
+        const label = document.createElement('span');
+        label.className = 'agent-chip-label';
+
+        chip.append(dot, label);
+        chip.addEventListener('click', () => {
+          handleSelectAgent(agent.id);
+        });
+        sceneAgentsBar.appendChild(chip);
+      }
+    }
+
+    const buttons = sceneAgentsBar.querySelectorAll<HTMLButtonElement>('button.agent-chip');
+    currentSnapshot.agents.forEach((agent, index) => {
+      const chip = buttons[index];
+      if (chip === undefined) {
+        return;
+      }
+      const tone =
+        agent.lastAction === 'blocked'
+          ? 'blocked'
+          : agent.lastStatus === 'unverified' &&
+              (agent.lastAction === 'done' || agent.lastAction === 'hire')
+            ? 'unverified'
+            : 'verified';
+      chip.dataset['status'] = tone;
+      chip.setAttribute('aria-pressed', selectedAgentId === agent.id ? 'true' : 'false');
+      const labelEl = chip.querySelector<HTMLSpanElement>('.agent-chip-label');
+      const labelText = `${agent.id} · ${ROLE_LABELS[agent.role]}`;
+      if (labelEl !== null && labelEl.textContent !== labelText) {
+        labelEl.textContent = labelText;
+      }
+    });
   };
 
   officeScene = new OfficeScene({
@@ -80,16 +174,16 @@ function bootstrapOffice(): void {
     const isEmpty = currentSnapshot.tasks.length === 0 && currentSnapshot.events.length === 0;
     if (emptyBanner !== null) {
       emptyBanner.hidden = !isEmpty || viewMode === 'list';
-      emptyBanner.textContent = 'مفيش مهام. افتح Issue جديد';
-    }
-    if (statusPill !== null) {
-      if (currentSnapshot.source === 'github') {
-        statusPill.textContent = `مباشر · ${formatShortTime(currentSnapshot.generatedAt)}`;
-      } else {
-        statusPill.textContent = 'هادئ · بانتظار المهام';
+      if (emptyBanner.textContent !== 'مفيش مهام. افتح Issue جديد') {
+        emptyBanner.textContent = 'مفيش مهام. افتح Issue جديد';
       }
-      statusPill.dataset['source'] = currentSnapshot.source;
     }
+    const statusText =
+      currentSnapshot.source === 'github'
+        ? `مباشر · ${formatShortTime(currentSnapshot.generatedAt)}`
+        : 'هادئ · بانتظار المهام';
+    setStatusPill(statusText, currentSnapshot.source);
+    renderSceneAgentsBar();
     window.__OFFICE_DEBUG__ = officeScene.getStats();
   };
 
@@ -117,7 +211,7 @@ function bootstrapOffice(): void {
     if (selectedAgentId !== null) {
       const updated = currentSnapshot.agents.find((item) => item.id === selectedAgentId);
       if (updated !== undefined) {
-        sheet.open(updated);
+        sheet.open(updated, currentSnapshot);
       }
     }
     updateChrome();
@@ -128,10 +222,7 @@ function bootstrapOffice(): void {
       const next = await loadSnapshot('./snapshot.json');
       applySnapshot(next);
     } catch {
-      if (statusPill !== null) {
-        statusPill.textContent = 'تعذر تحديث البيانات';
-        statusPill.dataset['source'] = 'error';
-      }
+      setStatusPill('تعذر تحديث البيانات', 'error');
     }
   };
 

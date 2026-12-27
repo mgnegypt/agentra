@@ -57,6 +57,7 @@ export function renderListView(
   } else {
     const list = document.createElement('ul');
     list.className = 'card-list';
+    list.setAttribute('role', 'list');
     for (const agent of snapshot.agents) {
       const li = document.createElement('li');
       const btn = document.createElement('button');
@@ -117,6 +118,7 @@ export function renderListView(
 
     const meetingList = document.createElement('ul');
     meetingList.className = 'card-list';
+    meetingList.setAttribute('role', 'list');
 
     for (const meeting of snapshot.meetings) {
       const li = document.createElement('li');
@@ -152,17 +154,42 @@ export function renderListView(
       } else {
         const transcript = document.createElement('ol');
         transcript.className = 'meeting-entries';
+        transcript.setAttribute('role', 'list');
         for (const entry of meeting.entries) {
           const item = document.createElement('li');
           item.className = 'meeting-entry';
           const speaker = document.createElement('strong');
-          speaker.textContent = `${entry.agent}: `;
+          if (isSafeHttpUrl(entry.url)) {
+            const speakerLink = document.createElement('a');
+            speakerLink.className = 'meeting-entry-link';
+            speakerLink.href = entry.url;
+            speakerLink.target = '_blank';
+            speakerLink.rel = 'noopener noreferrer';
+            speakerLink.textContent = `${entry.agent} ↗`;
+            speaker.append(speakerLink, ': ');
+          } else {
+            speaker.textContent = `${entry.agent}: `;
+          }
           const text = document.createElement('span');
           text.textContent = entry.note;
           item.append(speaker, text);
           transcript.appendChild(item);
         }
         li.appendChild(transcript);
+      }
+
+      if (meeting.state === 'closed') {
+        const meetingTask = snapshot.tasks.find((task) => task.number === meeting.issueNumber);
+        if (
+          meetingTask?.lastAction === 'done' &&
+          meetingTask.lastNote !== null &&
+          meetingTask.lastNote.trim().length > 0
+        ) {
+          const decision = document.createElement('p');
+          decision.className = 'meeting-decision';
+          decision.textContent = `القرار: ${meetingTask.lastNote}`;
+          li.appendChild(decision);
+        }
       }
 
       meetingList.appendChild(li);
@@ -188,6 +215,7 @@ export function renderListView(
   } else {
     const list = document.createElement('ul');
     list.className = 'card-list';
+    list.setAttribute('role', 'list');
     for (const task of regularTasks) {
       const li = document.createElement('li');
       li.className = 'task-row';
@@ -208,6 +236,16 @@ export function renderListView(
         head.appendChild(span);
       }
 
+      const badges = document.createElement('div');
+      badges.className = 'task-row-badges';
+
+      if (task.assignedAgent !== null) {
+        const agentPill = document.createElement('span');
+        agentPill.className = 'pill';
+        agentPill.textContent = task.assignedAgent;
+        badges.appendChild(agentPill);
+      }
+
       const tag = document.createElement('span');
       tag.className = 'pill';
       if (task.lastAction === 'done') {
@@ -216,13 +254,28 @@ export function renderListView(
       } else {
         tag.textContent = task.state === 'open' ? 'مفتوحة' : 'مغلقة';
       }
-      head.appendChild(tag);
+      badges.appendChild(tag);
+      head.appendChild(badges);
 
       const sub = document.createElement('p');
       sub.className = 'agent-row-note';
       sub.textContent = task.lastNote ?? `آخر تحديث: ${formatShortTime(task.updatedAt)}`;
 
       li.append(head, sub);
+
+      if (task.lastAction === 'done' && isSafeHttpUrl(task.lastProof)) {
+        const proofRow = document.createElement('div');
+        proofRow.className = 'proof-row';
+        const proofLink = document.createElement('a');
+        proofLink.className = 'event-link';
+        proofLink.href = task.lastProof;
+        proofLink.target = '_blank';
+        proofLink.rel = 'noopener noreferrer';
+        proofLink.textContent = 'رابط الدليل';
+        proofRow.appendChild(proofLink);
+        li.appendChild(proofRow);
+      }
+
       list.appendChild(li);
     }
     tasksSection.appendChild(list);

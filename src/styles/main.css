@@ -162,6 +162,65 @@
     color: #ff8e91;
   }
 
+  .scene-agents-bar {
+    position: absolute;
+    inset-block-start: 0.75rem;
+    inset-inline-start: max(0.75rem, env(safe-area-inset-right, 0px));
+    inset-inline-end: max(0.75rem, env(safe-area-inset-left, 0px));
+    box-sizing: border-box;
+    max-inline-size: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    pointer-events: none;
+    z-index: 3;
+  }
+
+  .agent-chip {
+    pointer-events: auto;
+    touch-action: manipulation;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-block-size: var(--target-size);
+    padding-block: 0.35rem;
+    padding-inline: 0.85rem;
+    border-radius: 999px;
+    background-color: rgb(25 23 27 / 0.92);
+    border: 1px solid rgb(242 234 216 / 0.24);
+    color: var(--color-ivory);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.35);
+  }
+
+  .agent-chip[aria-pressed='true'] {
+    background-color: var(--color-burgundy);
+    border-color: var(--color-gold);
+    color: var(--color-ivory);
+    font-weight: 600;
+    box-shadow:
+      0 0 0 1px var(--color-gold),
+      0 6px 16px rgb(0 0 0 / 0.45);
+  }
+
+  .agent-chip-dot {
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    border-radius: 999px;
+    background-color: var(--color-gold);
+    flex-shrink: 0;
+  }
+
+  .agent-chip[data-status='blocked'] .agent-chip-dot {
+    background-color: var(--color-blocked);
+  }
+
+  .agent-chip[data-status='unverified'] .agent-chip-dot {
+    background-color: var(--color-amber);
+  }
+
   .empty-banner {
     position: absolute;
     inset-block-start: 1rem;
@@ -178,6 +237,10 @@
     pointer-events: none;
     z-index: 3;
     text-align: center;
+  }
+
+  .scene-stage:has(.scene-agents-bar:not([hidden])) .empty-banner {
+    inset-block-start: 4.25rem;
   }
 
   .toolbar {
@@ -363,7 +426,9 @@
 
   .agent-row-meta,
   .task-row-head,
+  .task-row-badges,
   .sheet-meta,
+  .sheet-event-meta,
   .proof-row {
     display: flex;
     flex-wrap: wrap;
@@ -394,6 +459,24 @@
 
   .meeting-entry strong {
     color: var(--color-gold);
+  }
+
+  .meeting-entry-link {
+    color: var(--color-gold);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .meeting-decision {
+    margin-block-start: 0.2rem;
+    padding: 0.6rem 0.85rem;
+    border-radius: 0.65rem;
+    background-color: rgb(93 0 24 / 0.38);
+    border: 1px solid rgb(210 159 34 / 0.45);
+    border-inline-start: 3px solid var(--color-gold);
+    color: var(--color-ivory);
+    font-size: 0.875rem;
+    font-weight: 500;
   }
 
   .pill {
@@ -455,6 +538,21 @@
     gap: 0.85rem;
   }
 
+  @media (prefers-reduced-motion: no-preference) {
+    .agent-sheet[open] {
+      opacity: 1;
+      transform: translateY(0);
+      transition:
+        opacity 0.22s ease-out,
+        transform 0.22s ease-out;
+
+      @starting-style {
+        opacity: 0;
+        transform: translateY(1.25rem);
+      }
+    }
+  }
+
   .sheet-header {
     display: flex;
     align-items: start;
@@ -480,6 +578,22 @@
     font-size: 0.9rem;
   }
 
+  .sheet-task-link {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+    min-block-size: var(--target-size);
+    color: var(--color-ivory);
+    text-decoration: underline;
+    text-decoration-color: var(--color-gold);
+    text-underline-offset: 0.22em;
+  }
+
+  .sheet-task-link strong {
+    color: var(--color-gold);
+  }
+
   .sheet-section-title {
     font-size: 1.15rem;
     color: var(--color-gold);
@@ -502,6 +616,7 @@
 
   .sheet-event-top {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
@@ -510,6 +625,28 @@
   .event-time {
     font-size: 0.75rem;
     color: var(--color-ivory-muted);
+  }
+
+  .event-link {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-block-size: var(--target-size);
+    padding-block: 0.2rem;
+    padding-inline: 0.65rem;
+    border-radius: 0.55rem;
+    background-color: rgb(93 0 24 / 0.42);
+    border: 1px solid rgb(210 159 34 / 0.5);
+    color: var(--color-ivory);
+    font-size: 0.78rem;
+    font-weight: 500;
+    text-decoration: none;
+  }
+
+  .event-link:hover {
+    background-color: var(--color-burgundy);
+    border-color: var(--color-gold);
   }
 
   [hidden] {
