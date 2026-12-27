@@ -18,7 +18,7 @@
       <header class="top-bar">
         <div class="brand">
           <h1 id="office-title">مكتب الوكلاء</h1>
-          <span id="status-pill" class="status-pill" aria-live="polite">جاري التحديث…</span>
+          <span id="status-pill" class="status-pill">جاري التحديث…</span>
         </div>
         <div class="toolbar">
           <button
@@ -33,8 +33,15 @@
       </header>
 
       <main class="office-main">
-        <div id="scene-stage" class="scene-stage" aria-label="عرض المكتب ثلاثي الأبعاد">
-          <div id="scene-controls" class="scene-controls" aria-label="أدوات الكاميرا">
+        <div id="scene-stage" class="scene-stage">
+          <div
+            id="scene-agents-bar"
+            class="scene-agents-bar"
+            role="group"
+            aria-label="الموظفون في المكتب"
+            hidden
+          ></div>
+          <div id="scene-controls" class="scene-controls" role="group" aria-label="أدوات الكاميرا">
             <button id="zoom-in-btn" type="button" class="icon-btn" aria-label="تكبير">+</button>
             <button id="zoom-out-btn" type="button" class="icon-btn" aria-label="تصغير">−</button>
             <button id="reset-view-btn" type="button" class="icon-btn" aria-label="إعادة ضبط العرض">⟲</button>

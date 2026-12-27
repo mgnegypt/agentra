@@ -6,7 +6,7 @@ import {
   isSafeHttpUrl,
   verificationLabel,
 } from '../data/labels.ts';
-import type { OfficeAgentState } from '../data/types.ts';
+import type { OfficeAgentState, OfficeSnapshot } from '../data/types.ts';
 
 export class AgentBottomSheet {
   private readonly dialog: HTMLDialogElement;
@@ -41,6 +41,7 @@ export class AgentBottomSheet {
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'icon-btn';
+    closeBtn.autofocus = true;
     closeBtn.setAttribute('aria-label', 'إغلاق');
     closeBtn.textContent = '✕';
     closeBtn.addEventListener('click', () => {
@@ -66,6 +67,7 @@ export class AgentBottomSheet {
 
     const eventsList = document.createElement('ol');
     eventsList.className = 'sheet-events';
+    eventsList.setAttribute('role', 'list');
 
     dialog.append(header, metaRow, taskWrap, historyHeading, eventsList);
 
@@ -107,9 +109,11 @@ export class AgentBottomSheet {
     this.eventsList = eventsList;
   }
 
-  public open(agent: OfficeAgentState): void {
+  public open(agent: OfficeAgentState, snapshot?: OfficeSnapshot): void {
     this.titleEl.textContent = agent.id;
-    this.roleEl.textContent = ROLE_LABELS[agent.role];
+    this.roleEl.textContent = agent.isHired
+      ? `${ROLE_LABELS[agent.role]} · مُعيّن ✓`
+      : ROLE_LABELS[agent.role];
     this.roomEl.textContent = ROOM_LABELS[agent.room];
 
     this.badgeEl.textContent =
@@ -127,11 +131,23 @@ export class AgentBottomSheet {
 
     this.taskWrap.replaceChildren();
     if (agent.taskNumber !== null) {
+      const matchedTask = snapshot?.tasks.find((task) => task.number === agent.taskNumber);
       const label = document.createElement('strong');
       label.textContent = `مهمة #${String(agent.taskNumber)}: `;
       const text = document.createElement('span');
-      text.textContent = agent.taskTitle ?? 'بدون عنوان';
-      this.taskWrap.append(label, text);
+      text.textContent = agent.taskTitle ?? matchedTask?.title ?? 'بدون عنوان';
+
+      if (matchedTask !== undefined && isSafeHttpUrl(matchedTask.url)) {
+        const taskLink = document.createElement('a');
+        taskLink.className = 'sheet-task-link';
+        taskLink.href = matchedTask.url;
+        taskLink.target = '_blank';
+        taskLink.rel = 'noopener noreferrer';
+        taskLink.append(label, text);
+        this.taskWrap.appendChild(taskLink);
+      } else {
+        this.taskWrap.append(label, text);
+      }
     } else {
       this.taskWrap.textContent = 'لا توجد مهمة حالية.';
     }
@@ -148,11 +164,25 @@ export class AgentBottomSheet {
       const actionTag = document.createElement('strong');
       actionTag.textContent = ACTION_LABELS[event.action];
 
+      const eventMeta = document.createElement('div');
+      eventMeta.className = 'sheet-event-meta';
+
       const time = document.createElement('span');
       time.className = 'event-time';
       time.textContent = formatShortTime(event.createdAt);
+      eventMeta.appendChild(time);
 
-      top.append(actionTag, time);
+      if (isSafeHttpUrl(event.url)) {
+        const commentLink = document.createElement('a');
+        commentLink.className = 'event-link';
+        commentLink.href = event.url;
+        commentLink.target = '_blank';
+        commentLink.rel = 'noopener noreferrer';
+        commentLink.textContent = 'فتح التعليق ↗';
+        eventMeta.appendChild(commentLink);
+      }
+
+      top.append(actionTag, eventMeta);
 
       const note = document.createElement('p');
       note.textContent = event.note;
@@ -171,6 +201,7 @@ export class AgentBottomSheet {
 
         if (isSafeHttpUrl(event.proof)) {
           const link = document.createElement('a');
+          link.className = 'event-link';
           link.href = event.proof;
           link.target = '_blank';
           link.rel = 'noopener noreferrer';
